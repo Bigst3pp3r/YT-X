@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>YT-X | Futuristic Downloader</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600&family=Orbitron:wght@500;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <div class="background-glow"></div>
+    
+    <main class="main-container">
+        <header>
+            <h1 class="logo">YT<span>-X</span></h1>
+            <p class="subtitle">Next-Gen Media Extraction</p>
+        </header>
+
+        <section class="glass-card">
+            <form id="download-form">
+                <div class="input-group">
+                    <input type="text" id="url" required placeholder="Paste YouTube URL here...">
+                    <span class="focus-border"></span>
+                </div>
+
+                <div class="controls-row">
+                    <div class="select-wrapper">
+                        <label>Format</label>
+                        <select id="format">
+                            <option value="video">Video</option>
+                            <option value="audio">Audio (MP3)</option>
+                        </select>
+                    </div>
+
+                    <div id="quality-label" class="select-wrapper">
+                        <label>Quality</label>
+                        <select id="quality">
+                            <option value="best">Best available</option>
+                            <option value="1080p">1080p</option>
+                            <option value="720p">720p</option>
+                            <option value="480p">480p</option>
+                        </select>
+                    </div>
+                </div>
+
+                <button type="submit" class="btn-glow">INITIALIZE DOWNLOAD</button>
+            </form>
+        </section>
+
+        <section class="jobs-container">
+            <h3>Active Sessions</h3>
+            <div id="jobs-list">
+                </div>
+        </section>
+    </main>
+
+    <script>
+        const API_BASE = window.location.origin;
+
+        document.getElementById('format').addEventListener('change', function() {
+            const qLabel = document.getElementById('quality-label');
+            qLabel.style.opacity = this.value === 'video' ? '1' : '0';
+            qLabel.style.pointerEvents = this.value === 'video' ? 'all' : 'none';
+        });
+
+        async function refreshJobs() {
+            try {
+                const resp = await fetch(`${API_BASE}/jobs`);
+                const jobs = await resp.json();
+                const container = document.getElementById('jobs-list');
+                
+                if (jobs.length === 0) {
+                    container.innerHTML = '<p class="no-jobs">Waiting for input...</p>';
+                    return;
+                }
+
+                container.innerHTML = '';
+                jobs.forEach(job => {
+                    const div = document.createElement('div');
+                    div.className = 'job-card';
+                    
+                    let progressHtml = '';
+                    if (job.status !== 'failed') {
+                        progressHtml = `
+                            <div class="progress-container">
+                                <div class="progress-fill" style="width:${job.progress}%"></div>
+                            </div>
+                            <span class="percent">${job.progress}%</span>
+                        `;
+                    }
+
+                    let actionHtml = '';
+                    if (job.status === 'completed' && job.file_path) {
+                        actionHtml = `<a href="/download/${job.job_id}" download class="btn-download">GET FILE</a>`;
+                    } else if (job.status === 'failed') {
+                        actionHtml = `<span class="error-msg">${job.error_message || 'System Error'}</span>`;
+                    }
+
+                    div.innerHTML = `
+                        <div class="job-info">
+                            <span class="job-id">ID: ${job.job_id.substring(0,8)}</span>
+                            <span class="status-tag ${job.status}">${job.status}</span>
+                        </div>
+                        ${progressHtml}
+                        <div class="job-actions">${actionHtml}</div>
+                    `;
+                    container.appendChild(div);
+                });
+            } catch (e) { console.error(e); }
+        }
+
+        document.getElementById('download-form').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            const url = document.getElementById('url').value;
+            const format = document.getElementById('format').value;
+            const quality = document.getElementById('quality').value;
+            const resp = await fetch(`${API_BASE}/download`, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ url, format, quality })
+            });
+            if (resp.ok) {
+                document.getElementById('url').value = '';
+                refreshJobs();
+            } else {
+                const err = await resp.json();
+                alert('Error: ' + (err.detail || 'Unknown'));
+            }
+        });
+
+        setInterval(refreshJobs, 2000);
+        refreshJobs();
+    </script>
+</body>
+</html>
