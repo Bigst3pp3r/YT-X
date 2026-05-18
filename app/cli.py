@@ -5,31 +5,34 @@ from .config import settings
 
 @click.group()
 def cli():
-    """YouTube Downloader CLI - download videos/audio using yt-dlp."""
+    """YouTube + X Downloader CLI"""
     pass
 
 @cli.command()
-@click.option('--url', required=True, help='YouTube video URL')
-@click.option('--format', 'fmt', type=click.Choice(['video', 'audio']), default='video')
-@click.option('--output-dir', default=settings.DOWNLOAD_DIR)
-@click.option('--verbose', is_flag=True)
-@click.option('--embed-metadata', is_flag=True, help='Embed metadata and thumbnail (audio only)')
-def download(url, fmt, output_dir, verbose, embed_metadata):
-    """Download a YouTube video or audio."""
+@click.option('--url', required=True, help='YouTube/Twitter video URL')
+@click.option('--format', 'fmt', type=click.Choice(['video', 'audio']), default='video', help='Download format')
+@click.option('--output-dir', default=settings.DOWNLOAD_DIR, help='Output directory')
+@click.option('--quality', default='best', help='Video quality (best, 1080p, 720p, 480p)')
+@click.option('--embed-metadata', is_flag=True, help='Embed metadata (YouTube audio only)')
+@click.option('--platform', type=click.Choice(['youtube', 'x']), default='youtube', help='Source platform')
+@click.option('--verbose', is_flag=True, help='Show full yt-dlp output')
+def download(url, fmt, output_dir, quality, embed_metadata, platform, verbose):
+    """Download a video or audio."""
     if not os.path.isdir(output_dir):
         click.echo(f"Output directory does not exist: {output_dir}", err=True)
         return
-    click.echo(f"Starting {fmt} download for: {url}")
-
+    click.echo(f"Starting {fmt} download for: {url} (platform: {platform})")
     def progress(pct):
         click.echo(f"\rProgress: {pct}%", nl=False)
-
-    success, result = run_download(url, fmt, output_dir,
-                                   quality="best",  # CLI can be extended with quality later
-                                   embed_metadata=embed_metadata,
-                                   progress_callback=progress,
-                                   verbose=verbose)
-    click.echo("")  # newline after progress
+    success, result = run_download(
+        url, fmt, output_dir,
+        quality=quality,
+        embed_metadata=embed_metadata,
+        platform=platform,
+        progress_callback=progress,
+        verbose=verbose
+    )
+    click.echo("")
     if success:
         size = get_file_size(result)
         click.echo(f"Download completed: {result} ({size})")

@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>YT-X | Futuristic Downloader</title>
+    <title>YT+X | Futuristic Downloader</title>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600&family=Orbitron:wght@500;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/static/style.css">
 </head>
@@ -12,14 +12,20 @@
     
     <main class="main-container">
         <header>
-            <h1 class="logo">YT<span>-X</span></h1>
-            <p class="subtitle">Next-Gen Media Extraction</p>
+            <h1 class="logo">YT<span>+X</span></h1>
+            <p class="subtitle">Multi‑Platform Extraction</p>
         </header>
+
+        <!-- Platform Tabs -->
+        <div class="platform-tabs">
+            <button class="tab active" data-platform="youtube">YouTube</button>
+            <button class="tab" data-platform="x">X (Twitter)</button>
+        </div>
 
         <section class="glass-card">
             <form id="download-form">
                 <div class="input-group">
-                    <input type="text" id="url" required placeholder="Paste YouTube URL here...">
+                    <input type="text" id="url" required placeholder="Paste URL here...">
                 </div>
 
                 <div class="controls-row">
@@ -27,11 +33,11 @@
                         <label>Format</label>
                         <select id="format">
                             <option value="video">Video</option>
-                            <option value="audio">Audio (MP3)</option>
+                            <option value="audio">Audio</option>
                         </select>
                     </div>
 
-                    <div id="quality-label" class="select-wrapper">
+                    <div id="quality-wrapper" class="select-wrapper">
                         <label>Quality</label>
                         <select id="quality">
                             <option value="best">Best available</option>
@@ -42,7 +48,7 @@
                     </div>
                 </div>
 
-                <!-- Metadata checkbox (visible only for audio) -->
+                <!-- Metadata checkbox (visible only for YouTube audio) -->
                 <label id="metadata-label" class="checkbox-label" style="display:none;">
                     <input type="checkbox" id="embed-metadata" checked>
                     Embed metadata (artist, album art)
@@ -63,21 +69,41 @@
 
     <script>
         const API_BASE = window.location.origin;
-        const jobsMap = new Map(); // job_id -> HTMLDivElement
+        let currentPlatform = 'youtube';
+        const jobsMap = new Map();
 
-        document.getElementById('format').addEventListener('change', function() {
-            const qLabel = document.getElementById('quality-label');
-            const metaLabel = document.getElementById('metadata-label');
-            const isVideo = this.value === 'video';
-            qLabel.style.opacity = isVideo ? '1' : '0';
-            qLabel.style.pointerEvents = isVideo ? 'all' : 'none';
-            metaLabel.style.display = isVideo ? 'none' : 'flex';
+        // Platform switching
+        document.querySelectorAll('.platform-tabs .tab').forEach(tab => {
+            tab.addEventListener('click', function() {
+                document.querySelectorAll('.platform-tabs .tab').forEach(t => t.classList.remove('active'));
+                this.classList.add('active');
+                currentPlatform = this.dataset.platform;
+
+                // Show/hide format options
+                const audioOption = document.querySelector('#format option[value="audio"]');
+                const metadataLabel = document.getElementById('metadata-label');
+                if (currentPlatform === 'x') {
+                    audioOption.style.display = 'none';
+                    document.getElementById('format').value = 'video';
+                    metadataLabel.style.display = 'none';
+                } else {
+                    audioOption.style.display = 'block';
+                    // Show metadata if audio selected
+                    const fmt = document.getElementById('format').value;
+                    metadataLabel.style.display = (fmt === 'audio') ? 'flex' : 'none';
+                }
+            });
         });
 
-        // Initial state
-        document.getElementById('quality-label').style.opacity = '1';
-        document.getElementById('quality-label').style.pointerEvents = 'all';
-        document.getElementById('metadata-label').style.display = 'none';
+        // Format change
+        document.getElementById('format').addEventListener('change', function() {
+            const metaLabel = document.getElementById('metadata-label');
+            if (currentPlatform === 'youtube') {
+                metaLabel.style.display = (this.value === 'audio') ? 'flex' : 'none';
+            } else {
+                metaLabel.style.display = 'none';
+            }
+        });
 
         async function refreshJobs() {
             try {
@@ -86,11 +112,9 @@
                 const container = document.getElementById('jobs-list');
                 const currentIds = new Set(jobs.map(j => j.job_id));
 
-                // Check if clear button should be visible
                 const finishedCount = jobs.filter(j => j.status === 'completed' || j.status === 'failed').length;
                 document.getElementById('clear-btn').style.display = finishedCount > 0 ? 'inline-block' : 'none';
 
-                // Remove jobs that are no longer in the list
                 for (const [id, element] of jobsMap.entries()) {
                     if (!currentIds.has(id)) {
                         element.remove();
@@ -98,14 +122,11 @@
                     }
                 }
 
-                // Update/create jobs
-                jobs.forEach((job, index) => {
+                jobs.forEach(job => {
                     const existing = jobsMap.get(job.job_id);
                     if (existing) {
-                        // Update existing element
                         updateJobCard(existing, job);
                     } else {
-                        // Create new element and insert at top (prepend)
                         const div = createJobCard(job);
                         container.prepend(div);
                         jobsMap.set(job.job_id, div);
@@ -124,11 +145,9 @@
         function updateJobCard(div, job) {
             let titleText = job.title || (job.url ? job.url.substring(0, 60) + (job.url.length > 60 ? '…' : '') : 'Unknown');
             let details = '';
-            if (job.format && job.quality) {
-                details = `${job.format} · ${job.quality}`;
-            } else if (job.format) {
-                details = job.format;
-            }
+            if (job.platform) details += `<span class="platform-badge">${job.platform.toUpperCase()}</span>`;
+            if (job.format && job.quality) details += ` ${job.format} · ${job.quality}`;
+            else if (job.format) details += ` ${job.format}`;
 
             let progressHtml = '';
             if (job.status !== 'failed') {
@@ -166,14 +185,12 @@
             return div.innerHTML;
         }
 
-        // Clear finished jobs
         document.getElementById('clear-btn').addEventListener('click', async () => {
             await fetch(`${API_BASE}/jobs/clear`, { method: 'DELETE' });
-            // Remove any completed/failed from local map immediately for instant feedback
-            for (const [id, div] of jobsMap.entries()) {
-                const statusEl = div.querySelector('.status-tag');
+            for (const [id, el] of jobsMap.entries()) {
+                const statusEl = el.querySelector('.status-tag');
                 if (statusEl && (statusEl.classList.contains('completed') || statusEl.classList.contains('failed'))) {
-                    div.remove();
+                    el.remove();
                     jobsMap.delete(id);
                 }
             }
@@ -189,7 +206,13 @@
             const resp = await fetch(`${API_BASE}/download`, {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({ url, format, quality, embed_metadata: embedMetadata })
+                body: JSON.stringify({
+                    url,
+                    format,
+                    quality,
+                    embed_metadata: embedMetadata,
+                    platform: currentPlatform
+                })
             });
             if (resp.ok) {
                 document.getElementById('url').value = '';

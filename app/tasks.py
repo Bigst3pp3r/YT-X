@@ -1,5 +1,5 @@
-import redis
 import os
+import redis
 from celery import Celery
 from datetime import datetime
 from .config import settings
@@ -10,10 +10,9 @@ redis_client = redis.Redis.from_url(settings.REDIS_URL)
 
 @app.task(bind=True, max_retries=1)
 def download_video(self, job_id: str, url: str, fmt: str, quality: str = "best",
-                   embed_metadata: bool = False):
+                   embed_metadata: bool = False, platform: str = "youtube"):
     job_key = f"job:{job_id}"
 
-    # Store metadata immediately
     now = datetime.utcnow().isoformat()
     redis_client.hset(job_key, mapping={
         "status": "running",
@@ -23,6 +22,7 @@ def download_video(self, job_id: str, url: str, fmt: str, quality: str = "best",
         "url": url,
         "format": fmt,
         "quality": quality,
+        "platform": platform,
         "created_at": now
     })
 
@@ -37,10 +37,10 @@ def download_video(self, job_id: str, url: str, fmt: str, quality: str = "best",
             url, fmt, settings.DOWNLOAD_DIR,
             quality=quality,
             embed_metadata=embed_metadata,
+            platform=platform,
             progress_callback=update_progress
         )
         if success:
-            # Extract title from file path
             title = os.path.splitext(os.path.basename(result))[0]
             redis_client.hset(job_key, mapping={
                 "status": "completed",
