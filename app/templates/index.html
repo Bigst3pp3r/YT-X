@@ -20,7 +20,6 @@
             <form id="download-form">
                 <div class="input-group">
                     <input type="text" id="url" required placeholder="Paste YouTube URL here...">
-                    <span class="focus-border"></span>
                 </div>
 
                 <div class="controls-row">
@@ -43,81 +42,154 @@
                     </div>
                 </div>
 
+                <!-- Metadata checkbox (visible only for audio) -->
+                <label id="metadata-label" class="checkbox-label" style="display:none;">
+                    <input type="checkbox" id="embed-metadata" checked>
+                    Embed metadata (artist, album art)
+                </label>
+
                 <button type="submit" class="btn-glow">INITIALIZE DOWNLOAD</button>
             </form>
         </section>
 
         <section class="jobs-container">
-            <h3>Active Sessions</h3>
-            <div id="jobs-list">
-                </div>
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+                <h3>Active Sessions</h3>
+                <button id="clear-btn" class="btn-clear" style="display:none;">Clear Finished</button>
+            </div>
+            <div id="jobs-list"></div>
         </section>
     </main>
 
     <script>
         const API_BASE = window.location.origin;
+        const jobsMap = new Map(); // job_id -> HTMLDivElement
 
         document.getElementById('format').addEventListener('change', function() {
             const qLabel = document.getElementById('quality-label');
-            qLabel.style.opacity = this.value === 'video' ? '1' : '0';
-            qLabel.style.pointerEvents = this.value === 'video' ? 'all' : 'none';
+            const metaLabel = document.getElementById('metadata-label');
+            const isVideo = this.value === 'video';
+            qLabel.style.opacity = isVideo ? '1' : '0';
+            qLabel.style.pointerEvents = isVideo ? 'all' : 'none';
+            metaLabel.style.display = isVideo ? 'none' : 'flex';
         });
+
+        // Initial state
+        document.getElementById('quality-label').style.opacity = '1';
+        document.getElementById('quality-label').style.pointerEvents = 'all';
+        document.getElementById('metadata-label').style.display = 'none';
 
         async function refreshJobs() {
             try {
                 const resp = await fetch(`${API_BASE}/jobs`);
                 const jobs = await resp.json();
                 const container = document.getElementById('jobs-list');
-                
-                if (jobs.length === 0) {
-                    container.innerHTML = '<p class="no-jobs">Waiting for input...</p>';
-                    return;
+                const currentIds = new Set(jobs.map(j => j.job_id));
+
+                // Check if clear button should be visible
+                const finishedCount = jobs.filter(j => j.status === 'completed' || j.status === 'failed').length;
+                document.getElementById('clear-btn').style.display = finishedCount > 0 ? 'inline-block' : 'none';
+
+                // Remove jobs that are no longer in the list
+                for (const [id, element] of jobsMap.entries()) {
+                    if (!currentIds.has(id)) {
+                        element.remove();
+                        jobsMap.delete(id);
+                    }
                 }
 
-                container.innerHTML = '';
-                jobs.forEach(job => {
-                    const div = document.createElement('div');
-                    div.className = 'job-card';
-                    
-                    let progressHtml = '';
-                    if (job.status !== 'failed') {
-                        progressHtml = `
-                            <div class="progress-container">
-                                <div class="progress-fill" style="width:${job.progress}%"></div>
-                            </div>
-                            <span class="percent">${job.progress}%</span>
-                        `;
+                // Update/create jobs
+                jobs.forEach((job, index) => {
+                    const existing = jobsMap.get(job.job_id);
+                    if (existing) {
+                        // Update existing element
+                        updateJobCard(existing, job);
+                    } else {
+                        // Create new element and insert at top (prepend)
+                        const div = createJobCard(job);
+                        container.prepend(div);
+                        jobsMap.set(job.job_id, div);
                     }
-
-                    let actionHtml = '';
-                    if (job.status === 'completed' && job.file_path) {
-                        actionHtml = `<a href="/download/${job.job_id}" download class="btn-download">GET FILE</a>`;
-                    } else if (job.status === 'failed') {
-                        actionHtml = `<span class="error-msg">${job.error_message || 'System Error'}</span>`;
-                    }
-
-                    div.innerHTML = `
-                        <div class="job-info">
-                            <span class="job-id">ID: ${job.job_id.substring(0,8)}</span>
-                            <span class="status-tag ${job.status}">${job.status}</span>
-                        </div>
-                        ${progressHtml}
-                        <div class="job-actions">${actionHtml}</div>
-                    `;
-                    container.appendChild(div);
                 });
             } catch (e) { console.error(e); }
         }
+
+        function createJobCard(job) {
+            const div = document.createElement('div');
+            div.className = 'job-card';
+            updateJobCard(div, job);
+            return div;
+        }
+
+        function updateJobCard(div, job) {
+            let titleText = job.title || (job.url ? job.url.substring(0, 60) + (job.url.length > 60 ? '…' : '') : 'Unknown');
+            let details = '';
+            if (job.format && job.quality) {
+                details = `${job.format} · ${job.quality}`;
+            } else if (job.format) {
+                details = job.format;
+            }
+
+            let progressHtml = '';
+            if (job.status !== 'failed') {
+                progressHtml = `
+                    <div class="progress-container">
+                        <div class="progress-fill" style="width:${job.progress}%"></div>
+                    </div>
+                    <span class="percent">${job.progress}%</span>
+                `;
+            }
+
+            let actionHtml = '';
+            if (job.status === 'completed' && job.file_path) {
+                actionHtml = `<a href="/download/${job.job_id}" download class="btn-download">GET FILE</a>`;
+            } else if (job.status === 'failed') {
+                actionHtml = `<span class="error-msg">${job.error_message || 'System Error'}</span>`;
+            }
+
+            div.innerHTML = `
+                <div class="job-info">
+                    <div>
+                        <div class="job-title">${escapeHtml(titleText)}</div>
+                        <div class="job-details">${details}</div>
+                    </div>
+                    <span class="status-tag ${job.status}">${job.status}</span>
+                </div>
+                ${progressHtml}
+                <div class="job-actions">${actionHtml}</div>
+            `;
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        // Clear finished jobs
+        document.getElementById('clear-btn').addEventListener('click', async () => {
+            await fetch(`${API_BASE}/jobs/clear`, { method: 'DELETE' });
+            // Remove any completed/failed from local map immediately for instant feedback
+            for (const [id, div] of jobsMap.entries()) {
+                const statusEl = div.querySelector('.status-tag');
+                if (statusEl && (statusEl.classList.contains('completed') || statusEl.classList.contains('failed'))) {
+                    div.remove();
+                    jobsMap.delete(id);
+                }
+            }
+            document.getElementById('clear-btn').style.display = 'none';
+        });
 
         document.getElementById('download-form').addEventListener('submit', async function(e) {
             e.preventDefault();
             const url = document.getElementById('url').value;
             const format = document.getElementById('format').value;
             const quality = document.getElementById('quality').value;
+            const embedMetadata = document.getElementById('embed-metadata').checked;
             const resp = await fetch(`${API_BASE}/download`, {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({ url, format, quality })
+                body: JSON.stringify({ url, format, quality, embed_metadata: embedMetadata })
             });
             if (resp.ok) {
                 document.getElementById('url').value = '';

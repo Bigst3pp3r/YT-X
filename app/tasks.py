@@ -1,44 +1,53 @@
 import redis
+import os
 from celery import Celery
+from datetime import datetime
 from .config import settings
 from .utils import run_download
 
-# Celery app
-app = Celery(
-    'tasks',
-    broker=settings.REDIS_URL,
-    backend=settings.REDIS_URL
-)
-
-# Separate Redis client for job status (easier hash ops)
+app = Celery('tasks', broker=settings.REDIS_URL, backend=settings.REDIS_URL)
 redis_client = redis.Redis.from_url(settings.REDIS_URL)
 
 @app.task(bind=True, max_retries=1)
-def download_video(self, job_id: str, url: str, fmt: str, quality: str = "best"):
-    """
-    Celery task that runs the download and updates job status in Redis.
-    """
+def download_video(self, job_id: str, url: str, fmt: str, quality: str = "best",
+                   embed_metadata: bool = False):
     job_key = f"job:{job_id}"
+
+    # Store metadata immediately
+    now = datetime.utcnow().isoformat()
+    redis_client.hset(job_key, mapping={
+        "status": "running",
+        "progress": 0,
+        "file_path": "",
+        "error_message": "",
+        "url": url,
+        "format": fmt,
+        "quality": quality,
+        "created_at": now
+    })
+
     def update_progress(percent):
         redis_client.hset(job_key, mapping={
             "status": "running",
-            "progress": percent,
-            "file_path": "",
-            "error_message": ""
+            "progress": percent
         })
 
     try:
         success, result = run_download(
             url, fmt, settings.DOWNLOAD_DIR,
-            quality=quality, 
+            quality=quality,
+            embed_metadata=embed_metadata,
             progress_callback=update_progress
         )
         if success:
+            # Extract title from file path
+            title = os.path.splitext(os.path.basename(result))[0]
             redis_client.hset(job_key, mapping={
                 "status": "completed",
                 "progress": 100,
                 "file_path": result,
-                "error_message": ""
+                "error_message": "",
+                "title": title
             })
         else:
             redis_client.hset(job_key, mapping={
@@ -54,7 +63,5 @@ def download_video(self, job_id: str, url: str, fmt: str, quality: str = "best")
             "file_path": "",
             "error_message": str(exc)
         })
-        raise self.retry(exc=exc)
 
-    # Set TTL for job data (1 hour)
     redis_client.expire(job_key, 3600)

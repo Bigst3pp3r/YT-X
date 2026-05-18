@@ -10,10 +10,11 @@ def cli():
 
 @cli.command()
 @click.option('--url', required=True, help='YouTube video URL')
-@click.option('--format', 'fmt', type=click.Choice(['video', 'audio']), default='video', help='Download format')
-@click.option('--output-dir', default=settings.DOWNLOAD_DIR, help='Output directory')
-@click.option('--verbose', is_flag=True, help='Show full yt-dlp output')
-def download(url, fmt, output_dir, verbose):
+@click.option('--format', 'fmt', type=click.Choice(['video', 'audio']), default='video')
+@click.option('--output-dir', default=settings.DOWNLOAD_DIR)
+@click.option('--verbose', is_flag=True)
+@click.option('--embed-metadata', is_flag=True, help='Embed metadata and thumbnail (audio only)')
+def download(url, fmt, output_dir, verbose, embed_metadata):
     """Download a YouTube video or audio."""
     if not os.path.isdir(output_dir):
         click.echo(f"Output directory does not exist: {output_dir}", err=True)
@@ -24,6 +25,8 @@ def download(url, fmt, output_dir, verbose):
         click.echo(f"\rProgress: {pct}%", nl=False)
 
     success, result = run_download(url, fmt, output_dir,
+                                   quality="best",  # CLI can be extended with quality later
+                                   embed_metadata=embed_metadata,
                                    progress_callback=progress,
                                    verbose=verbose)
     click.echo("")  # newline after progress

@@ -25,21 +25,23 @@ def get_file_size(path: str) -> str:
     return f"{size_bytes:.1f} TB"
 
 def run_download(url: str, fmt: str, output_dir: str, quality: str = "best",
-                 progress_callback=None, verbose=False) -> tuple[bool, str]:
-    """
-    quality is only used when fmt == "video".
-    """
+                 embed_metadata: bool = False, progress_callback=None,
+                 verbose=False) -> tuple[bool, str]:
     output_template = os.path.join(output_dir, "%(title)s.%(ext)s")
     cmd = ["yt-dlp", "--newline", "--progress", "--no-playlist"]
 
     if fmt == "audio":
         cmd += ["-f", "bestaudio", "-x", "--audio-format", "mp3"]
+        if embed_metadata:
+            cmd += [
+                "--embed-metadata",          # copy available metadata (title, uploader, etc.)
+                "--embed-thumbnail",         # embed cover art
+                "--parse-metadata", "title:%(artist)s - %(track)s",  # try to split artist - track
+            ]
     else:
-        # Build video format string based on quality
         if quality == "best":
             format_str = "bestvideo+bestaudio/best"
         else:
-            # Map e.g., "1080p" -> "[height<=1080]"
             height = quality.rstrip('p')
             format_str = f"bestvideo[height<={height}]+bestaudio/best[height<={height}]"
         cmd += ["-f", format_str]

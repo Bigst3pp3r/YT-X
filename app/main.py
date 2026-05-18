@@ -1,19 +1,21 @@
 import os
 import uuid
 import secrets
+from datetime import datetime
 from fastapi import FastAPI, Request, Depends, HTTPException, status
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.templating import Jinja2Templates
-from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from .config import settings
 from .models import DownloadRequest, JobStatus
 from .tasks import download_video, redis_client
 
 app = FastAPI(title="YouTube Downloader")
-app.mount("/static", StaticFiles(directory="app/static"), name="static")
 templates_dir = os.path.join(os.path.dirname(__file__), "templates")
 templates = Jinja2Templates(directory=templates_dir)
+app.mount("/static", StaticFiles(directory="app/static"), name="static")
+
 security = HTTPBasic()
 
 # Basic Auth check (optional)
@@ -50,7 +52,7 @@ async def create_download(req: DownloadRequest):
     })
     redis_client.expire(job_key, 3600)
     # Pass quality (defaults to "best" if not provided)
-    download_video.delay(job_id, req.url, req.format, req.quality or "best")
+    download_video.delay(job_id, req.url, req.format, req.quality or "best", req.embed_metadata)
     return {"job_id": job_id}
 
 @app.get("/status/{job_id}", response_model=JobStatus, dependencies=[get_auth_dependency()])
@@ -93,7 +95,6 @@ async def serve_download(job_id: str):
 
 @app.get("/jobs", response_model=list[JobStatus], dependencies=[get_auth_dependency()])
 async def list_jobs():
-    """Return all active job statuses (jobs with keys 'job:*')."""
     jobs = []
     for key in redis_client.scan_iter(match="job:*"):
         job_id = key.decode().split(":", 1)[1]
@@ -105,6 +106,24 @@ async def list_jobs():
                 status=job_data.get("status", "unknown"),
                 progress=int(job_data.get("progress", 0)),
                 file_path=job_data.get("file_path") or None,
-                error_message=job_data.get("error_message") or None
+                error_message=job_data.get("error_message") or None,
+                title=job_data.get("title") or None,
+                format=job_data.get("format") or None,
+                quality=job_data.get("quality") or None,
+                url=job_data.get("url") or None,
+                created_at=job_data.get("created_at") or None
             ))
+    # Sort by created_at descending (newest first)
+    jobs.sort(key=lambda j: j.created_at or "", reverse=True)
     return jobs
+
+@app.delete("/jobs/clear", dependencies=[get_auth_dependency()])
+async def clear_completed_failed():
+    """Remove all completed and failed jobs from the queue."""
+    removed = 0
+    for key in redis_client.scan_iter(match="job:*"):
+        status = redis_client.hget(key, "status")
+        if status and status.decode() in ("completed", "failed"):
+            redis_client.delete(key)
+            removed += 1
+    return {"removed": removed}
